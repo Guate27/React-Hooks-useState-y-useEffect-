@@ -1,29 +1,34 @@
 import { useState, useEffect, useRef } from 'react';
 
-const WORK_TIME = 1500;
-const BREAK_TIME = 300;
-
 function Pomodoro() {
 
-  const [timeLeft, setTimeLeft] = useState(WORK_TIME);
-  const [isRunning, setIsRunning] = useState(false);
+  const [workMins, setWorkMins] = useState(25);
+  const [breakMins, setBreakMins] = useState(5);
   const [mode, setMode] = useState('work');
+  const [timeLeft, setTimeLeft] = useState(25 * 60);
+  const [isRunning, setIsRunning] = useState(false);
   const [sessions, setSessions] = useState([]);
 
   const intervalRef = useRef(null);
 
-  // Efecto 1: el timer (cuenta regresiva)
+  const totalTime = mode === 'work' ? workMins * 60 : breakMins * 60;
+  const progress = ((totalTime - timeLeft) / totalTime) * 100;
+  const workSessions = sessions.filter(s => s.type === 'work');
+  const totalAccumulated = sessions
+    .filter(s => s.type === 'work' || s.type === 'work (parcial)')
+    .reduce((acc, s) => acc + s.duration, 0);
+
+  // Efecto 1: cuenta regresiva
   useEffect(() => {
     if (isRunning && timeLeft > 0) {
       intervalRef.current = setInterval(() => {
         setTimeLeft(prev => prev - 1);
       }, 1000);
     }
-
     return () => clearInterval(intervalRef.current);
   }, [isRunning, timeLeft]);
 
-  // Efecto 2: cambio de modo cuando timeLeft llega a 0
+  // Efecto 2: cambio de modo al llegar a 0
   useEffect(() => {
     if (timeLeft === 0) {
       if (mode === 'work') {
@@ -32,18 +37,36 @@ function Pomodoro() {
           {
             id: Date.now(),
             type: 'work',
-            duration: WORK_TIME,
+            duration: workMins * 60,
             completedAt: new Date()
           }
         ]);
       }
       const nextMode = mode === 'work' ? 'break' : 'work';
-      const nextTime = nextMode === 'work' ? WORK_TIME : BREAK_TIME;
+      const nextTime = nextMode === 'work' ? workMins * 60 : breakMins * 60;
       setMode(nextMode);
       setTimeLeft(nextTime);
       setIsRunning(true);
     }
-  }, [timeLeft, mode]);
+  }, [timeLeft, mode, workMins, breakMins]);
+
+  // Efecto 3: sincronizar timeLeft cuando cambia la configuración
+  useEffect(() => {
+    if (!isRunning) {
+      setTimeLeft(mode === 'work' ? workMins * 60 : breakMins * 60);
+    }
+  }, [workMins, breakMins]);
+
+  // Efecto 4: sonido al completar sesión
+  useEffect(() => {
+    if (timeLeft === 0) {
+      try {
+        new Audio('https://actions.google.com/sounds/v1/alarms/beep_short.ogg').play();
+      } catch (e) {
+        console.log('No se pudo reproducir el sonido');
+      }
+    }
+  }, [timeLeft]);
 
   function formatTime(seconds) {
     const minutes = Math.floor(seconds / 60);
@@ -57,28 +80,82 @@ function Pomodoro() {
 
   function resetTimer() {
     setIsRunning(false);
-    setTimeLeft(WORK_TIME);
     setMode('work');
+    setTimeLeft(workMins * 60);
     setSessions([]);
+  }
+
+  function savePartialSession() {
+    const elapsed = totalTime - timeLeft;
+    if (elapsed === 0) return;
+    setSessions(prev => [
+      ...prev,
+      {
+        id: Date.now(),
+        type: 'work (parcial)',
+        duration: elapsed,
+        completedAt: new Date()
+      }
+    ]);
   }
 
   return (
     <div>
       <h1>Pomodoro Timer</h1>
+
+      {/* Configuración */}
+      <div>
+        <label>Trabajo (min): </label>
+        <input
+          type="number"
+          min="1"
+          max="60"
+          value={workMins}
+          disabled={isRunning}
+          onChange={e => setWorkMins(Number(e.target.value))}
+        />
+        <label> Descanso (min): </label>
+        <input
+          type="number"
+          min="1"
+          max="60"
+          value={breakMins}
+          disabled={isRunning}
+          onChange={e => setBreakMins(Number(e.target.value))}
+        />
+      </div>
+
+      {/* Modo y tiempo */}
       <p>{mode === 'work' ? 'Trabajo' : 'Descanso'}</p>
       <p>{formatTime(timeLeft)}</p>
-      <button onClick={toggleTimer} style={{color: 'black'}}>
+
+      {/* Barra de progreso */}
+      <div style={{ background: '#ddd', width: '300px', height: '12px', borderRadius: '6px', margin: '10px 0' }}>
+        <div style={{ background: '#b44c33', width: `${progress}%`, height: '12px', borderRadius: '6px' }}></div>
+      </div>
+
+      {/* Botones */}
+      <button onClick={toggleTimer} style={{ color: 'black' }}>
         {isRunning ? 'Pausar' : 'Iniciar'}
       </button>
-      <button onClick={resetTimer} style={{color: 'black'}}>
+      <button onClick={resetTimer} style={{ color: 'black' }}>
         Reiniciar
       </button>
+      <button onClick={savePartialSession} style={{ color: 'black' }}>
+        Guardar sesión parcial
+      </button>
 
+      {/* Estadísticas */}
+      <h2>Estadísticas</h2>
+      <p>Sesiones de trabajo completadas: {workSessions.length}</p>
+      <p>Tiempo total acumulado: {formatTime(totalAccumulated)}</p>
+
+      {/* Historial */}
       <h2>Historial de sesiones</h2>
       <ul>
         {sessions.map((session, index) => (
           <li key={session.id}>
-            Sesión {index + 1} — {formatTime(session.duration)} — {session.completedAt.toLocaleTimeString()}
+            Sesión {index + 1} — {session.type} — {formatTime(session.duration)} — {session.completedAt.toLocaleTimeString()}
           </li>
         ))}
       </ul>
